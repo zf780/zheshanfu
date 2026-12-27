@@ -25,19 +25,185 @@
       '</div>';
   }
 
+  /* ---------------- 图纸标注 ---------------- */
+  /* 每个户型可以给任意一张图纸叠加房间标签：名称 + 面积 */
+  function annoGroup(c, mediaId) {
+    c.annotations = c.annotations || [];
+    var g = c.annotations.filter(function (a) { return a.mediaId === mediaId; })[0];
+    if (!g) { g = { mediaId: mediaId, items: [] }; c.annotations.push(g); }
+    return g;
+  }
+
+  function annoOverlayHTML(c, mediaId) {
+    var g = (c.annotations || []).filter(function (a) { return a.mediaId === mediaId; })[0];
+    if (!g || !g.items.length) return '';
+    return '<div class="anno-layer">' + g.items.map(function (it) {
+      return '<span class="anno-tag" style="left:' + (it.x * 100).toFixed(2) + '%;top:' + (it.y * 100).toFixed(2) + '%">' +
+        esc(it.label || '未命名') + (it.area ? '<i>' + esc(it.area) + '㎡</i>' : '') + '</span>';
+    }).join('') + '</div>';
+  }
+
+  function drawAnnoCanvas(canvas, img, group, selectedId) {
+    var dpr = window.devicePixelRatio || 1;
+    var maxW = 460, maxH = 420;
+    var ratio = img.height / img.width;
+    var w = maxW, h = Math.round(w * ratio);
+    if (h > maxH) { h = maxH; w = Math.round(h / ratio); }
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+
+    group.items.forEach(function (it) {
+      var x = it.x * w, y = it.y * h;
+      var on = it.id === selectedId;
+      ctx.beginPath(); ctx.arc(x, y, on ? 7 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = on ? '#F0C97A' : '#C75B2B';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(20,16,14,.8)'; ctx.lineWidth = 1.5; ctx.stroke();
+
+      var label = (it.label || '未命名') + (it.area ? ' ' + it.area + '㎡' : '');
+      ctx.font = '600 12px "Noto Sans SC", sans-serif';
+      var tw = ctx.measureText(label).width + 14;
+      var bx = Math.min(Math.max(x - tw / 2, 2), w - tw - 2), by = Math.max(y - 30, 2);
+      ctx.fillStyle = on ? 'rgba(240,201,122,.94)' : 'rgba(20,16,14,.86)';
+      ctx.strokeStyle = on ? '#F0C97A' : 'rgba(240,201,122,.6)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) { ctx.roundRect(bx, by, tw, 20, 3); } else { ctx.rect(bx, by, tw, 20); }
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = on ? '#241B16' : '#F0E7DA';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, bx + tw / 2, by + 14);
+    });
+  }
+
+  function buildAnnoEditor(c, mediaId, host) {
+    var group = annoGroup(c, mediaId);
+    var selectedId = null;
+    var img = new Image();
+
+    host.innerHTML =
+      '<div class="anno-stage"><canvas id="annoCanvas"></canvas></div>' +
+      '<div class="anno-side">' +
+      '  <p class="hint">在图上点击即可放置房间标签，点标签选中后改名称与面积。</p>' +
+      '  <div id="annoItems"></div>' +
+      '  <button class="btn sm" id="annoDone">完成标注</button>' +
+      '</div>';
+    host.hidden = false;
+
+    var canvas = host.querySelector('#annoCanvas');
+    var itemsBox = host.querySelector('#annoItems');
+
+    function renderItems() {
+      itemsBox.innerHTML = '';
+      group.items.forEach(function (it) {
+        var row = document.createElement('div');
+        row.className = 'anno-item' + (it.id === selectedId ? ' is-on' : '');
+        var lb = document.createElement('input');
+        lb.type = 'text'; lb.value = it.label || ''; lb.placeholder = '房间名';
+        var ar = document.createElement('input');
+        ar.type = 'text'; ar.value = it.area || ''; ar.placeholder = '面积㎡';
+        ar.style.maxWidth = '86px';
+        var del = document.createElement('button');
+        del.className = 'icon-btn'; del.textContent = '✕'; del.title = '删除标签';
+        lb.addEventListener('input', function () { it.label = lb.value; redraw(); });
+        ar.addEventListener('input', function () { it.area = ar.value; redraw(); });
+        del.addEventListener('click', function (e) {
+          e.stopPropagation();
+          group.items.splice(group.items.indexOf(it), 1);
+          selectedId = null; renderItems(); redraw();
+        });
+        row.appendChild(lb); row.appendChild(ar); row.appendChild(del);
+        row.addEventListener('click', function () { selectedId = it.id; renderItems(); redraw(); });
+        itemsBox.appendChild(row);
+      });
+      if (!group.items.length) {
+        var p = document.createElement('p');
+        p.className = 'hint';
+        p.textContent = '还没有标签，先在图上点一下。';
+        itemsBox.appendChild(p);
+      }
+    }
+
+    function redraw() { if (img.complete && img.naturalWidth) drawAnnoCanvas(canvas, img, group, selectedId); }
+
+    canvas.addEventListener('click', function (e) {
+      var r = canvas.getBoundingClientRect();
+      var x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      if (x < 0 || x > 1 || y < 0 || y > 1) return;
+      var it = { id: Store.uid('an'), x: x, y: y, label: '新房间', area: '' };
+      group.items.push(it);
+      selectedId = it.id;
+      renderItems(); redraw();
+      var first = itemsBox.querySelector('.anno-item.is-on input');
+      if (first) { first.focus(); first.select(); }
+    });
+
+    Store.mediaURL(mediaId).then(function (url) {
+      if (!url) return;
+      img.onload = function () { redraw(); };
+      img.src = url;
+    });
+
+    renderItems();
+    host.querySelector('#annoDone').addEventListener('click', function () {
+      host.hidden = true;
+      renderImageChips(c);
+      UI.toast('标注已保存，记得点“保存”让改动生效', 'ok');
+    });
+  }
+
+  function renderImageChips(c) {
+    var box = document.getElementById('annoImages');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!c.images.length) {
+      box.innerHTML = '<p class="hint">先上传图纸，才能在上面标注。</p>';
+      return;
+    }
+    c.images.forEach(function (id, i) {
+      var g = (c.annotations || []).filter(function (a) { return a.mediaId === id; })[0];
+      var n = g ? g.items.length : 0;
+      var chip = document.createElement('div');
+      chip.className = 'anno-chip';
+      var th = document.createElement('div');
+      th.className = 'anno-chip-img';
+      var im = document.createElement('img');
+      Store.mediaURL(id).then(function (u) { if (u) im.src = u; });
+      th.appendChild(im);
+      var meta = document.createElement('div');
+      meta.className = 'anno-chip-meta';
+      meta.innerHTML = '<b>图纸 ' + (i + 1) + '</b><span>' + (n ? n + ' 个标注' : '未标注') + '</span>';
+      var btn = document.createElement('button');
+      btn.className = 'btn sm';
+      btn.textContent = n ? '编辑标注' : '开始标注';
+      btn.addEventListener('click', function () {
+        buildAnnoEditor(c, id, document.getElementById('annoEditor'));
+      });
+      chip.appendChild(th); chip.appendChild(meta); chip.appendChild(btn);
+      box.appendChild(chip);
+    });
+  }
+
   function cardHTML(c) {
-    var img = c.images && c.images.length
-      ? '<img alt="" data-media="' + c.images[0] + '">'
+    var firstId = c.images && c.images.length ? c.images[0] : null;
+    var img = firstId
+      ? '<img alt="" data-media="' + firstId + '">'
       : '<span class="ph">府</span>';
     var multi = (c.images && c.images.length > 1)
       ? '<span class="multi-badge">' + c.images.length + ' 张图</span>' : '';
+    var overlay = firstId ? annoOverlayHTML(c, firstId) : '';
+    var hasAnno = overlay ? ' has-anno' : '';
     return '' +
       '<article class="card" data-id="' + c.id + '">' +
       '  <div class="card-tools">' +
       '    <button class="icon-btn" data-act="copy" title="复制一份">⧉</button>' +
       '    <button class="icon-btn" data-act="del" title="删除">✕</button>' +
       '  </div>' +
-      '  <div class="card-media" data-act="view">' + img + multi + '</div>' +
+      '  <div class="card-media' + hasAnno + '" data-act="view">' + img + multi + overlay + '</div>' +
       '  <div class="card-body">' +
       '    <h3 class="card-name">' + esc(c.name) + '</h3>' +
       '    <p class="card-sub">' + esc(c.layout || '未填户型') + (c.orientation ? ' · ' + esc(c.orientation) + '向' : '') + '</p>' +
@@ -115,6 +281,8 @@
       c.images.forEach(function (id, i) {
         var fig = document.createElement('figure');
         fig.style.margin = '0 0 16px';
+        var wrap = document.createElement('div');
+        wrap.className = 'anno-wrap';
         var img = document.createElement('img');
         img.style.width = '100%'; img.style.border = '1px solid var(--line)';
         img.addEventListener('click', function () { Store.mediaURL(id).then(function (u) { if (u) UI.lightbox(u, c.name); }); });
@@ -122,7 +290,9 @@
         var cap = document.createElement('figcaption');
         cap.textContent = '图纸 ' + (i + 1) + ' · 点击放大';
         cap.style.cssText = 'font-size:11.5px;color:var(--muted);margin-top:6px;letter-spacing:.1em';
-        fig.appendChild(img); fig.appendChild(cap);
+        wrap.appendChild(img);
+        wrap.insertAdjacentHTML('beforeend', annoOverlayHTML(c, id));
+        fig.appendChild(wrap); fig.appendChild(cap);
         body.appendChild(fig);
       });
     } else {
@@ -168,6 +338,9 @@
       '<div class="field"><label>户型图 / 图片（可多张，任意大小）</label>' +
       '<div class="dropzone" id="dzPlan"><span class="dz-glyph">图</span>点击选择，或把图片拖进来<br><span class="hint">JPG / PNG / WEBP / GIF，文件直接存本机，不受上传大小限制</span></div>' +
       '<div class="thumbs" id="thPlan"></div></div>' +
+      '<div class="field"><label>图纸标注（在图上点选房间）</label>' +
+      '<div id="annoImages" class="anno-images"></div>' +
+      '<div id="annoEditor" class="anno-editor" hidden></div></div>' +
       '<div class="field"><label>设计说明</label><textarea id="fNotes" placeholder="朝向、动线、采光、改造要点…">' + esc(c.notes) + '</textarea></div>' +
       '<div class="field"><label>自定义字段</label><div id="kvPlan"></div>' +
       '<p class="hint">想记什么就加什么：得房率、交付标准、装修预算…</p></div>';
@@ -180,7 +353,11 @@
       body: body,
       onOpen: function (b) {
         var dz = b.querySelector('#dzPlan'), th = b.querySelector('#thPlan');
-        function redrawThumbs() { UI.renderThumbs(th, ids, function (id) { ids = ids.filter(function (x) { return x !== id; }); }); }
+        function redrawThumbs() {
+          UI.renderThumbs(th, ids, function (id) { ids = ids.filter(function (x) { return x !== id; }); });
+          c.images = ids.slice();
+          renderImageChips(c);
+        }
         redrawThumbs();
         UI.bindDropzone(dz, function (files) {
           var p = files.map(function (f) {
@@ -216,6 +393,10 @@
             c.notes = b.querySelector('#fNotes').value.trim();
             c.images = ids;
             c.fields = (kv ? kv.get() : []).filter(function (f) { return f.k; });
+            // 只保留仍在的图纸上的标注
+            c.annotations = (c.annotations || []).filter(function (a) {
+              return ids.indexOf(a.mediaId) >= 0;
+            }).filter(function (a) { return a.items && a.items.length; });
             if (isNew) cards().push(c);
             Store.save().then(function () {
               UI.closeDrawer(); render(root); UI.toast('户型已保存', 'ok');
@@ -268,6 +449,8 @@
   global.Plan = {
     render: function (root) { render(root); fillMedia(root); },
     unitPrice: unitPrice,
-    exportCSV: exportCSV
+    exportCSV: exportCSV,
+    editCard: editCard,
+    viewPlan: viewPlan
   };
 })(window);

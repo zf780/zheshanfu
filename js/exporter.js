@@ -110,6 +110,42 @@
     });
   }
 
+  /* ---------------- 图纸标注绘制（导出时用） ---------------- */
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawAnnotations(ctx, card, mediaId, x, y, w, h) {
+    var g = (card.annotations || []).filter(function (a) { return a.mediaId === mediaId; })[0];
+    if (!g || !g.items.length) return;
+    g.items.forEach(function (it) {
+      var px = x + it.x * w, py = y + it.y * h;
+      var label = (it.label || '未命名') + (it.area ? ' ' + it.area + '㎡' : '');
+      ctx.font = '600 17px "Noto Sans SC", sans-serif';
+      var tw = ctx.measureText(label).width + 20;
+      var bx = Math.min(Math.max(px - tw / 2, x + 2), x + w - tw - 2);
+      var by = Math.max(py - 36, y + 4);
+      ctx.fillStyle = 'rgba(20,16,14,.88)';
+      ctx.strokeStyle = 'rgba(240,201,122,.85)';
+      ctx.lineWidth = 1.4;
+      roundRect(ctx, bx, by, tw, 27, 3);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#F0E7DA';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, bx + tw / 2, by + 18);
+      ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#C75B2B'; ctx.fill();
+      ctx.strokeStyle = 'rgba(240,201,122,.9)'; ctx.lineWidth = 1.4; ctx.stroke();
+    });
+  }
+
   function planPNG(c) {
     var ids = (c.images || []).slice(0, 4);
     if (!ids.length) { UI.toast('这个户型还没有图纸，先上传一张', 'err'); return; }
@@ -151,9 +187,11 @@
           var y = 180 + row * (imgH + gap);
           var ratio = Math.min(cellW / im.width, imgH / im.height);
           var dw = im.width * ratio, dh = im.height * ratio;
+          var dx = x + (cellW - dw) / 2, dy = y + (imgH - dh) / 2;
           ctx.fillStyle = '#241B16';
           ctx.fillRect(x, y, cellW, imgH);
-          ctx.drawImage(im, x + (cellW - dw) / 2, y + (imgH - dh) / 2, dw, dh);
+          ctx.drawImage(im, dx, dy, dw, dh);
+          drawAnnotations(ctx, c, ids[i], dx, dy, dw, dh);
           ctx.strokeStyle = 'rgba(199,91,43,.5)'; ctx.lineWidth = 1;
           ctx.strokeRect(x + .5, y + .5, cellW - 1, imgH - 1);
         });
@@ -312,9 +350,64 @@
   }
 
   /* ---------------- 打印方案书（PDF） ---------------- */
-  function printSheet() {
+  function printSheet() { printSheetFull(); }
+
+
+  /* ---------------- 方案书用的图片素材 ---------------- */
+  function planImages() {
+    return Promise.all(Store.state.floorplans.map(function (c) {
+      if (!c.images || !c.images.length) return Promise.resolve(null);
+      var id = c.images[0];
+      return Store.mediaURL(id)
+        .then(function (u) { return u ? loadImg(u) : null; })
+        .then(function (im) {
+          if (!im) return null;
+          var ratio = Math.min(1200 / im.width, 900 / im.height);
+          var w = Math.round(im.width * ratio), h = Math.round(im.height * ratio);
+          var cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          var ctx = cv.getContext('2d');
+          ctx.fillStyle = '#241B16'; ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(im, 0, 0, w, h);
+          drawAnnotations(ctx, c, id, 0, 0, w, h);
+          return { name: c.name, url: cv.toDataURL('image/png') };
+        });
+    }));
+  }
+
+  function parkingImages() {
+    return Promise.all(Store.state.parking.map(function (z) {
+      var cv = document.createElement('canvas');
+      Parking.drawPlan(cv, z, { width: 1200, dpr: 1, maxH: 420 });
+      return { name: z.name, url: cv.toDataURL('image/png') };
+    }));
+  }
+
+  /* 方案书（含图纸与平面图） */
+  function printSheetFull() {
     var s = Store.state;
-    var host = document.getElementById('printSheet');
+    UI.toast('正在生成方案书…');
+    Promise.all([planImages(), parkingImages()]).then(function (res) {
+      var planImgs = res[0].filter(Boolean);
+      var parkImgs = res[1].filter(Boolean);
+      var host = document.getElementById('printSheet');
+      var html = buildSheetHTML(s, planImgs, parkImgs);
+      host.innerHTML = html;
+      setTimeout(function () { window.print(); }, 220);
+    });
+  }
+
+  function buildSheetHTML(s, planImgs, parkImgs) {
+    var planTotal = s.floorplans.reduce(function (a, c) { return a + (c.price || 0); }, 0);
+    var fuTotal = Furniture.groups().reduce(function (a, g) { return a + Furniture.groupTotal(g); }, 0);
+    var spotSale = 0, rentSum = 0;
+    s.parking.forEach(function (z) {
+      z.spots.forEach(function (sp) {
+        if (sp.status === 'sold') spotSale += Number(sp.price) || 0;
+        if (sp.status === 'rent') rentSum += Number(sp.rent) || 0;
+      });
+    });
+
     var html = '<div class="ps-page">' +
       '<h1 class="ps-title">赭山府</h1>' +
       '<p class="ps-sub">' + esc(s.meta.project) + '　·　' + esc(s.meta.client) + '　·　' + new Date().toLocaleDateString('zh-CN') + '</p>' +
@@ -325,13 +418,20 @@
         return '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.layout || '-') + '</td><td>' + c.area + '㎡</td><td>' +
           UI.money(c.price) + '</td><td>' + (c.area > 0 ? Math.round(c.price / c.area) : 0) + '</td></tr>';
       }).join('') + '</table></div>' +
-      '<div><div class="ps-h">项目汇总</div>' +
+      '<div><div class="ps-h">核价汇总</div>' +
       '<table class="ps-table">' +
-      '<tr><th>户型总价</th><td>' + UI.money(s.floorplans.reduce(function (a, c) { return a + (c.price || 0); }, 0)) + '</td></tr>' +
-      '<tr><th>家具预算</th><td>' + UI.money(Furniture.groups().reduce(function (a, g) { return a + Furniture.groupTotal(g); }, 0)) + '</td></tr>' +
-      '<tr><th>车位市值</th><td>' + UI.money(s.parking.reduce(function (a, z) { return a + z.spots.reduce(function (b, sp) { return b + (sp.status === 'sold' ? (sp.price || 0) : 0); }, 0); }, 0)) + '</td></tr>' +
-      '<tr><th>车位月租</th><td>' + UI.money(s.parking.reduce(function (a, z) { return a + z.spots.reduce(function (b, sp) { return b + (sp.status === 'rent' ? (sp.rent || 0) : 0); }, 0); }, 0)) + '</td></tr>' +
+      '<tr><th>户型总价</th><td>' + UI.money(planTotal) + '</td></tr>' +
+      '<tr><th>家具合计</th><td>' + UI.money(fuTotal) + '</td></tr>' +
+      '<tr><th>车位售价</th><td>' + UI.money(spotSale) + '</td></tr>' +
+      '<tr><th>车位月租</th><td>' + UI.money(rentSum) + '</td></tr>' +
+      '<tr><th>项目总价</th><td><b>' + UI.money(planTotal + fuTotal + spotSale) + '</b></td></tr>' +
       '</table></div></div></div>';
+
+    // 户型图纸页
+    planImgs.forEach(function (p) {
+      html += '<div class="ps-page"><div class="ps-h">' + esc(p.name) + ' · 户型图纸</div>' +
+        '<img class="ps-img" src="' + p.url + '" alt=""></div>';
+    });
 
     // 家具
     html += '<div class="ps-page"><div class="ps-h">家具清单</div><table class="ps-table">' +
@@ -342,7 +442,7 @@
           x.i.qty + '</td><td>' + UI.money(Furniture.itemTotal(x.i)) + '</td></tr>';
       }).join('') + '</table></div>';
 
-    // 车位
+    // 车位清单
     html += '<div class="ps-page"><div class="ps-h">车位清单</div><table class="ps-table">' +
       '<tr><th>分区</th><th>编号</th><th>类型</th><th>状态</th><th>尺寸</th><th>价格</th></tr>' +
       s.parking.reduce(function (acc, z) {
@@ -354,8 +454,13 @@
         }));
       }, []).join('') + '</table></div>';
 
-    host.innerHTML = html;
-    setTimeout(function () { window.print(); }, 120);
+    // 车位平面图
+    parkImgs.forEach(function (p) {
+      html += '<div class="ps-page"><div class="ps-h">' + esc(p.name) + ' · 车位平面图</div>' +
+        '<img class="ps-img" src="' + p.url + '" alt=""></div>';
+    });
+
+    return html;
   }
 
   /* ---------------- 导入项目 JSON ---------------- */

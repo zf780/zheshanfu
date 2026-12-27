@@ -65,6 +65,7 @@
       '  <div class="g-actions">' +
       '    <button class="btn sm" data-act="addcat">+ 品类</button>' +
       '    <button class="btn sm" data-act="additem">+ 物品</button>' +
+      '    <button class="btn sm" data-act="tpl">模板</button>' +
       '    <button class="icon-btn" data-act="rename" title="重命名">✎</button>' +
       '    <button class="icon-btn" data-act="delgroup" title="删除分组">✕</button>' +
       '  </div>' +
@@ -115,6 +116,128 @@
   function findCat(g, id) { return g.cats.filter(function (c) { return c.id === id; })[0]; }
   function findItem(g, c, id) { return c.items.filter(function (i) { return i.id === id; })[0]; }
 
+  /* ---------------- 空间模板：一键套用 ---------------- */
+  var TEMPLATES = {
+    '客厅标准': [
+      { cat: '沙发茶几', items: [
+        { name: '三人位布艺沙发', brand: '', spec: '2200×900×800mm', price: 6800, qty: 1, color: '米灰' },
+        { name: '电视柜', brand: '', spec: '1800×400×450mm', price: 2600, qty: 1, color: '原木' },
+        { name: '长茶几', brand: '', spec: '1200×600×380mm', price: 1800, qty: 1, color: '胡桃色' }
+      ] },
+      { cat: '电视影音', items: [
+        { name: '65 寸电视', brand: '', spec: '1440×830×70mm', price: 5999, qty: 1, color: '黑' },
+        { name: '回音壁', brand: '', spec: '950×120×110mm', price: 1999, qty: 1, color: '黑' }
+      ] },
+      { cat: '灯饰窗帘', items: [
+        { name: '主灯', brand: '', spec: '800×800mm', price: 1200, qty: 1, color: '哑黑' },
+        { name: '遮光窗帘', brand: '', spec: '高 2700mm', price: 2600, qty: 2, color: '砂金' }
+      ] }
+    ],
+    '主卧标准': [
+      { cat: '床与床垫', items: [
+        { name: '实木软包床', brand: '', spec: '2000×1800mm', price: 7800, qty: 1, color: '胡桃色' },
+        { name: '乳胶床垫', brand: '', spec: '2000×1800×280mm', price: 4600, qty: 1, color: '白' }
+      ] },
+      { cat: '收纳', items: [
+        { name: '衣柜', brand: '', spec: '2400×600×2400mm', price: 9800, qty: 1, color: '奶油白' }
+      ] },
+      { cat: '灯饰窗帘', items: [
+        { name: '床头灯', brand: '', spec: '', price: 380, qty: 2, color: '黄铜' },
+        { name: '遮光窗帘', brand: '', spec: '高 2700mm', price: 2600, qty: 1, color: '砂金' }
+      ] }
+    ],
+    '儿童房标准': [
+      { cat: '床与床垫', items: [
+        { name: '儿童床 1.2m', brand: '', spec: '1200×2000mm', price: 2600, qty: 1, color: '原木' },
+        { name: '儿童床垫', brand: '', spec: '1200×2000×100mm', price: 1200, qty: 1, color: '白' }
+      ] },
+      { cat: '学习桌', items: [
+        { name: '升降学习桌', brand: '', spec: '1200×600mm', price: 3200, qty: 1, color: '白' },
+        { name: '人体工学椅', brand: '', spec: '', price: 1900, qty: 1, color: '灰' }
+      ] }
+    ],
+    '厨房标准': [
+      { cat: '橱柜与灶具', items: [
+        { name: '整体橱柜', brand: '', spec: '3600×600×850mm', price: 26000, qty: 1, color: '哑光白' },
+        { name: '油烟机', brand: '', spec: '', price: 4200, qty: 1, color: '不锈钢' },
+        { name: '燃气灶', brand: '', spec: '', price: 2800, qty: 1, color: '黑' }
+      ] },
+      { cat: '小家电', items: [
+        { name: '洗碗机', brand: '', spec: '600×550×850mm', price: 5600, qty: 1, color: '银' },
+        { name: '冰箱', brand: '', spec: '700×700×1900mm', price: 6800, qty: 1, color: '银' }
+      ] }
+    ],
+    '卫浴标准': [
+      { cat: '洁具', items: [
+        { name: '智能马桶', brand: '', spec: '', price: 3800, qty: 1, color: '白' },
+        { name: '淋浴花洒套装', brand: '', spec: '', price: 1800, qty: 1, color: '哑黑' },
+        { name: '浴室柜', brand: '', spec: '900×480×550mm', price: 2200, qty: 1, color: '岩板灰' }
+      ] },
+      { cat: '日用细物', items: [
+        { name: '电动牙刷', brand: '', spec: '', price: 399, qty: 2, color: '白' },
+        { name: '牙膏', brand: '', spec: '120g', price: 19.9, qty: 6, color: '' },
+        { name: '毛巾浴巾', brand: '', spec: '', price: 120, qty: 4, color: '米白' }
+      ] }
+    ],
+    '书房标准': [
+      { cat: '书桌与座椅', items: [
+        { name: '实木书桌', brand: '', spec: '1600×700×750mm', price: 4200, qty: 1, color: '胡桃色' },
+        { name: '人体工学椅', brand: '', spec: '', price: 3200, qty: 1, color: '黑' }
+      ] },
+      { cat: '收纳', items: [
+        { name: '书柜', brand: '', spec: '900×350×2200mm', price: 3600, qty: 1, color: '原木' }
+      ] }
+    ]
+  };
+
+  function applyTemplate(g, key) {
+    var tpl = TEMPLATES[key];
+    if (!tpl) return;
+    tpl.forEach(function (t) {
+      var cat = g.cats.filter(function (c) { return c.name === t.cat; })[0];
+      if (!cat) {
+        cat = { id: Store.uid('cat'), name: t.cat, items: [] };
+        g.cats.push(cat);
+      }
+      t.items.forEach(function (it) {
+        cat.items.push({
+          id: Store.uid('it'), name: it.name, brand: it.brand || '', spec: it.spec || '',
+          color: it.color || '', price: it.price || 0, qty: it.qty || 1,
+          note: '模板套用，可自行调整', images: [], fields: []
+        });
+      });
+    });
+  }
+
+  function openTemplatePicker(g, root) {
+    var body = document.createElement('div');
+    body.innerHTML = '<p style="font-size:13px;color:var(--muted);line-height:1.9;margin:0 0 16px">' +
+      '套用后会在「' + esc(g.name) + '」里追加对应的品类与物品，<br>同名品类会并入已有品类，可以再逐项调整价格与数量。</p>';
+    var list = document.createElement('div');
+    list.style.cssText = 'display:flex;flex-direction:column;gap:10px';
+    Object.keys(TEMPLATES).forEach(function (key) {
+      var tpl = TEMPLATES[key];
+      var count = tpl.reduce(function (a, t) { return a + t.items.length; }, 0);
+      var b = document.createElement('button');
+      b.className = 'btn';
+      b.style.cssText = 'text-align:left;padding:14px 16px;display:block;width:100%';
+      b.innerHTML = '<span style="display:block;font-size:13.5px;color:var(--bone)">' + esc(key) + '</span>' +
+        '<span style="display:block;font-size:11.5px;color:var(--muted);margin-top:5px;font-weight:300">' +
+        tpl.length + ' 个品类 · ' + count + ' 件物品</span>';
+      b.addEventListener('click', function () {
+        applyTemplate(g, key);
+        Store.save().then(function () {
+          UI.closeDrawer();
+          render(root);
+          UI.toast('已套用「' + key + '」模板', 'ok');
+        });
+      });
+      list.appendChild(b);
+    });
+    body.appendChild(list);
+    UI.openDrawer({ title: '套用空间模板', body: body, actions: [{ label: '关闭' }] });
+  }
+
   function bind(root) {
     var add = root.querySelector('#fuAdd') || root.querySelector('#fuAdd2');
     if (add) add.addEventListener('click', function () { editGroup(null, root); });
@@ -145,6 +268,7 @@
       if (!act2) { group.classList.toggle('is-open'); return; }
       if (act2 === 'addcat') editCat(g2, null, root);
       else if (act2 === 'additem') editItem(g2, g2.cats[0], null, root);
+      else if (act2 === 'tpl') openTemplatePicker(g2, root);
       else if (act2 === 'rename') editGroup(g2, root);
       else if (act2 === 'delgroup') delGroup(g2, root);
       else if (act2 === 'renamecat') {
@@ -326,6 +450,8 @@
 
   global.Furniture = {
     render: render, exportCSV: exportCSV, allItems: allItems, itemTotal: itemTotal,
-    groupTotal: groupTotal, groups: groups
+    groupTotal: groupTotal, groups: groups,
+    editItem: editItem, editGroup: editGroup, editCat: editCat,
+    templates: TEMPLATES
   };
 })(window);

@@ -491,6 +491,7 @@
   }
 
   global.Parking = {
-    render: render, exportCSV: exportCSV, drawPlan: drawPlan, zoneStats: zoneStats, zones: zones
+    render: render, exportCSV: exportCSV, drawPlan: drawPlan, zoneStats: zoneStats, zones: zones,
+    editSpot: editSpot, editZone: editZone, batchGenerate: batchGenerate
   };
 })(window);

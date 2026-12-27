@@ -8,7 +8,8 @@
   var views = {
     plan: { el: '#view-plan', render: function (root) { Plan.render(root); } },
     furniture: { el: '#view-furniture', render: function (root) { Furniture.render(root); } },
-    parking: { el: '#view-parking', render: function (root) { Parking.render(root); } }
+    parking: { el: '#view-parking', render: function (root) { Parking.render(root); } },
+    pricing: { el: '#view-pricing', render: function (root) { Pricing.render(root); } }
   };
   var current = 'plan';
 
@@ -80,6 +81,7 @@
       ['户型汇总 CSV', '户型参数清单，可直接进 Excel', function () { UI.closeDrawer(); Plan.exportCSV(); }],
       ['家具清单 CSV', '含空间、品类、单价、数量、小计', function () { UI.closeDrawer(); Furniture.exportCSV(); }],
       ['车位清单 CSV', '车位编号、尺寸、价格与状态', function () { UI.closeDrawer(); Parking.exportCSV(); }],
+      ['核价单 CSV', '三个模块所有标价项的合计与明细', function () { UI.closeDrawer(); Pricing.exportCSV(); }],
       ['家具图片包 ZIP', '把家具照片按空间/品类打包', function () { UI.closeDrawer(); Exporter.furnitureImagesZip(); }],
       ['导入项目 JSON', '从别人发来的项目包恢复数据', function () { UI.closeDrawer(); Exporter.importProject(); }]
     ];
@@ -125,7 +127,95 @@
     }
   }
 
-  /* ---------- 启动 ---------- */
+  /* ---------- 全局搜索：搜什么就直接显示多少钱 ---------- */
+  function searchAll(q) {
+    q = (q || '').trim().toLowerCase();
+    if (!q) return [];
+    var out = [];
+
+    Store.state.floorplans.forEach(function (c) {
+      var hay = [c.name, c.layout, c.orientation, c.floor, c.notes, (c.tags || []).join(' ')].join(' ').toLowerCase();
+      if (hay.indexOf(q) < 0) return;
+      out.push({
+        kind: '户型', title: c.name,
+        sub: [c.layout, c.area ? c.area + ' ㎡' : '', c.orientation].filter(Boolean).join(' · '),
+        price: Number(c.price) || 0,
+        note: c.area > 0 ? Math.round(c.price / c.area) + ' 元/㎡' : '',
+        act: function () { switchView('plan'); Plan.editCard(c); }
+      });
+    });
+
+    Furniture.allItems().forEach(function (x) {
+      var hay = [x.i.name, x.i.brand, x.i.spec, x.i.color, x.i.note, x.c.name, x.g.name].join(' ').toLowerCase();
+      if (hay.indexOf(q) < 0) return;
+      out.push({
+        kind: '家具', title: x.i.name,
+        sub: x.g.name + ' / ' + x.c.name + (x.i.brand ? ' · ' + x.i.brand : ''),
+        price: Furniture.itemTotal(x.i),
+        note: x.i.price ? UI.money(x.i.price) + ' × ' + x.i.qty : '',
+        act: function () { switchView('furniture'); Furniture.editItem(x.g, x.c, x.i); }
+      });
+    });
+
+    Store.state.parking.forEach(function (z) {
+      z.spots.forEach(function (sp) {
+        var hay = [sp.no, sp.type, sp.note, z.name].join(' ').toLowerCase();
+        if (hay.indexOf(q) < 0) return;
+        var isRent = sp.status === 'rent';
+        out.push({
+          kind: '车位', title: sp.no,
+          sub: z.name + ' · ' + (sp.type || '车位') + ' · ' + (sp.status === 'sold' ? '已售' : sp.status === 'rent' ? '已租' : '空闲'),
+          price: Number(isRent ? sp.rent : sp.price) || 0,
+          note: isRent ? '月租' : (sp.status === 'free' ? '待售' : ''),
+          act: function () { switchView('parking'); Parking.editSpot(z, sp); }
+        });
+      });
+    });
+
+    out.sort(function (a, b) { return (b.price || 0) - (a.price || 0); });
+    return out;
+  }
+
+  function renderSearch(q) {
+    var box = $('#searchResults');
+    if (!box) return;
+    var res = searchAll(q);
+    if (!q || !q.trim()) { box.hidden = true; box.innerHTML = ''; return; }
+    if (!res.length) {
+      box.innerHTML = '<div class="sr-empty">没有找到「' + UI.esc(q) + '」<br><span style="font-size:11px">换个词试试，或在对应模块里新增一条</span></div>';
+      box.hidden = false;
+      return;
+    }
+    var html = '<div class="sr-head">' + res.length + ' 条结果 · 按金额从高到低</div>';
+    res.slice(0, 40).forEach(function (r, i) {
+      html += '<div class="sr-item" data-i="' + i + '">' +
+        '<div><div class="sr-title"><span class="sr-kind">' + UI.esc(r.kind) + '</span>' + UI.esc(r.title) + '</div>' +
+        '<div class="sr-sub">' + UI.esc(r.sub) + '</div></div>' +
+        '<div class="sr-price">' + UI.money(r.price) +
+        (r.note ? '<small>' + UI.esc(r.note) + '</small>' : '') + '</div>' +
+        '</div>';
+    });
+    box.innerHTML = html;
+    box.hidden = false;
+    UI.$$('.sr-item', box).forEach(function (el) {
+      el.addEventListener('click', function () {
+        var r = res[Number(el.getAttribute('data-i'))];
+        box.hidden = true;
+        if (r && r.act) r.act();
+      });
+    });
+  }
+
+  function openSearch() {
+    var box = $('#searchResults');
+    if (!box) return;
+    box.hidden = true;
+    box.innerHTML = '';
+    $('#globalSearch').value = '';
+    $('#globalSearch').focus();
+  }
+
+  /* ---------- 主程序 ---------- */
   function boot() {
     try {
       var t = localStorage.getItem('zsf-theme');
@@ -145,6 +235,30 @@
       $('#themeToggle').addEventListener('click', toggleTheme);
       $('#exportAllBtn').addEventListener('click', openExportMenu);
       $('#openProject').addEventListener('click', openProject);
+
+      // 搜索
+      var searchInput = $('#globalSearch');
+      var searchTimer = null;
+      searchInput.addEventListener('input', function () {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(function () { renderSearch(searchInput.value); }, 140);
+      });
+      searchInput.addEventListener('focus', function () {
+        if (searchInput.value.trim()) renderSearch(searchInput.value);
+      });
+      searchInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          var first = $('#searchResults .sr-item');
+          if (first) { e.preventDefault(); first.click(); }
+          else { switchView('pricing'); }
+        } else if (e.key === 'Escape') {
+          $('#searchResults').hidden = true;
+          searchInput.blur();
+        }
+      });
+      document.addEventListener('click', function (e) {
+        if (!e.target.closest('.search-wrap')) $('#searchResults').hidden = true;
+      });
 
       var dashBtn = $('#toggleDash'), dashPanel = $('#dashPanel');
       dashBtn.addEventListener('click', function () {
