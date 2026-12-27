@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>赭山府 · 家庭设计所</title>
+<meta name="description" content="赭山府 · 家庭设计所：户型设计、家具模块、车位规划三合一的家庭设计工作台，模块可自由 DIY，图纸家具图片不限大小上传，随时导出 PDF / PNG / CSV / ZIP。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;900&family=Noto+Sans+SC:wght@300;400;500;700&family=Barlow+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%2314100E'/%3E%3Cpath d='M6 46 L22 22 L30 34 L40 14 L58 46 Z' fill='%23C75B2B'/%3E%3C/svg%3E">
+</head>
+<body>
+
+<div class="grain" aria-hidden="true"></div>
+<div class="aurora" aria-hidden="true"></div>
+
+<!-- 左侧：三个峰 = 三个大模块 -->
+<aside class="rail" id="rail">
+  <div class="rail-top">
+    <div class="seal" title="赭山府">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M4 50 L22 20 L31 34 L41 12 L60 50 Z" /><path d="M41 12 L52 30 L41 38 L33 24 Z" class="fold"/></svg>
+      <span>赭</span>
+    </div>
+  </div>
+  <nav class="rail-nav" role="tablist" aria-label="模块导航">
+    <button class="peak is-active" role="tab" aria-selected="true" data-view="plan">
+      <span class="peak-glyph">户型设计</span>
+    </button>
+    <button class="peak" role="tab" aria-selected="false" data-view="furniture">
+      <span class="peak-glyph">家具模块</span>
+    </button>
+    <button class="peak" role="tab" aria-selected="false" data-view="parking">
+      <span class="peak-glyph">车位规划</span>
+    </button>
+  </nav>
+  <div class="rail-foot">
+    <button class="rail-mini" id="themeToggle" title="切换昼夜">昼 / 夜</button>
+    <button class="rail-mini" id="exportAllBtn" title="一键导出">导出</button>
+  </div>
+</aside>
+
+<main class="stage">
+  <header class="hero" id="hero">
+    <div class="hero-ridges" aria-hidden="true">
+      <svg class="ridge ridge-1" viewBox="0 0 1200 220" preserveAspectRatio="none"><path d="M0 220 L120 140 L200 168 L300 84 L360 120 L470 46 L560 118 L660 72 L760 150 L860 96 L980 176 L1080 128 L1200 190 L1200 220 Z"/></svg>
+      <svg class="ridge ridge-2" viewBox="0 0 1200 220" preserveAspectRatio="none"><path d="M0 220 L140 176 L260 200 L360 132 L460 176 L570 112 L700 190 L820 140 L940 198 L1060 150 L1200 204 L1200 220 Z"/></svg>
+    </div>
+    <div class="hero-inner">
+      <p class="eyebrow"><span class="eyebrow-dot"></span>家庭设计所 · 自建工作台</p>
+      <h1 class="wordmark"><span class="wm-zhe">赭</span><span class="wm-shan">山</span><span class="wm-fu">府</span></h1>
+      <p class="hero-lede">把家当作一座折起来的赭色山：户型是山骨，家具是草木，车位是后院。<br>三大模块各自可拆可建，图纸、照片、大件清单随手丢进来，随时打包带走。</p>
+      <div class="hero-stats" id="heroStats"></div>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs" role="tablist">
+    <button class="tab is-active" data-view="plan" role="tab">户型设计</button>
+    <button class="tab" data-view="furniture" role="tab">家具模块</button>
+    <button class="tab" data-view="parking" role="tab">车位规划</button>
+    <div class="tabs-sep" aria-hidden="true"></div>
+    <button class="tab ghost" id="toggleDash">数据看板</button>
+    <button class="tab ghost" id="openProject" title="修改项目信息">项目信息</button>
+  </nav>
+
+  <section class="dash-panel" id="dashPanel" hidden></section>
+
+  <!-- 三个视图 -->
+  <section class="view is-active" id="view-plan" role="tabpanel"></section>
+  <section class="view" id="view-furniture" role="tabpanel"></section>
+  <section class="view" id="view-parking" role="tabpanel"></section>
+
+  <footer class="site-foot">
+    <div class="foot-ridge" aria-hidden="true"></div>
+    <p>赭山府 · 家庭设计所 — 数据只存在你自己的浏览器里，导出即带走。</p>
+  </footer>
+</main>
+
+<!-- 右侧编辑抽屉 -->
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <h3 id="drawerTitle">编辑</h3>
+    <button class="icon-btn" id="drawerClose" title="关闭">✕</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+  <div class="drawer-foot" id="drawerFoot"></div>
+</aside>
+
+<!-- 大图查看 -->
+<div class="lightbox" id="lightbox" aria-hidden="true">
+  <button class="icon-btn lb-close" id="lbClose" title="关闭">✕</button>
+  <figure class="lb-figure"><img id="lbImg" alt=""><figcaption id="lbCap"></figcaption></figure>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<!-- 打印 / 导出方案书用的隐藏版面 -->
+<section class="print-sheet" id="printSheet" aria-hidden="true"></section>
+
+<script src="js/store.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/plan.js"></script>
+<script src="js/furniture.js"></script>
+<script src="js/parking.js"></script>
+<script src="js/dashboard.js"></script>
+<script src="js/exporter.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
